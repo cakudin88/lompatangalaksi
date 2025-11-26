@@ -1,0 +1,644 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Lompatan Galaksi</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka+One&display=swap');
+
+        body {
+            margin: 0;
+            padding: 0;
+            overflow: hidden;
+            background-color: #0f0f1a;
+            font-family: 'Fredoka One', cursive;
+            touch-action: none;
+        }
+
+        #gameCanvas {
+            display: block;
+            width: 100%;
+            height: 100vh;
+        }
+
+        #ui-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .hud {
+            padding: 20px;
+            display: flex;
+            justify-content: space-between;
+            color: white;
+            text-shadow: 3px 3px 0 #000;
+            font-size: 28px;
+            z-index: 2;
+        }
+
+        .hud div {
+            background: rgba(0, 0, 0, 0.5);
+            padding: 10px 20px;
+            border-radius: 20px;
+            border: 2px solid rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(5px);
+        }
+
+        #start-screen, #game-over-screen {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(12, 12, 29, 0.9);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            color: white;
+            z-index: 10;
+            pointer-events: auto;
+            text-align: center;
+            backdrop-filter: blur(10px);
+        }
+
+        h1 {
+            font-size: 56px;
+            color: #ffcc00;
+            margin-bottom: 5px;
+            text-shadow: 0 0 20px #ffcc00, 4px 4px 0 #e94560;
+            letter-spacing: 2px;
+        }
+
+        p {
+            font-size: 18px;
+            color: #aaddff;
+            max-width: 80%;
+            line-height: 1.6;
+            margin-bottom: 10px;
+        }
+
+        .btn {
+            margin-top: 30px;
+            padding: 18px 50px;
+            font-size: 26px;
+            background: linear-gradient(45deg, #e94560, #ff6b6b);
+            color: white;
+            border: none;
+            border-radius: 50px;
+            cursor: pointer;
+            font-family: 'Fredoka One', cursive;
+            box-shadow: 0 10px 20px rgba(233, 69, 96, 0.4);
+            transition: transform 0.1s, box-shadow 0.1s;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.3);
+        }
+
+        .btn:active {
+            transform: translateY(4px);
+            box-shadow: 0 5px 10px rgba(233, 69, 96, 0.4);
+        }
+
+        .hidden {
+            display: none !important;
+        }
+
+        .touch-controls {
+            position: absolute;
+            bottom: 0;
+            width: 100%;
+            height: 50%;
+            display: flex;
+            pointer-events: auto;
+            z-index: 5;
+        }
+        
+        .touch-zone {
+            flex: 1;
+        }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="ui-layer">
+        <div class="hud" id="hud">
+            <div id="scoreDisplay">Skor: 0</div>
+            <div id="levelDisplay">Level: 1</div>
+        </div>
+    </div>
+
+    <div id="start-screen">
+        <h1>LOMPATAN GALAKSI</h1>
+        <p>Bantu Astro mencapai puncak antariksa!</p>
+        <p style="font-size: 14px; opacity: 0.8;">Versi 2.0: Tantangan Lebih Berat & Tampilan Baru</p>
+        <div style="margin: 20px; font-size: 40px;">🚀 ⭐ 🪐</div>
+        <p>💻 Komputer: Panah Kiri/Kanan<br>📱 HP: Ketuk layar Kiri/Kanan</p>
+        <button class="btn" onclick="startGame()">MULAI MISI</button>
+    </div>
+
+    <div id="game-over-screen" class="hidden">
+        <h1 style="color: #ff6b6b; text-shadow: 0 0 20px #ff6b6b;">GAME OVER</h1>
+        <p>Misi Selesai. Skor Akhir Kamu:</p>
+        <h2 id="final-score" style="font-size: 70px; margin: 10px 0; color: #fff; text-shadow: 0 0 10px #fff;">0</h2>
+        <button class="btn" onclick="resetGame()">COBA LAGI</button>
+    </div>
+
+    <div class="touch-controls" id="touchControls" style="display: none;">
+        <div class="touch-zone" id="btnLeft"></div>
+        <div class="touch-zone" id="btnRight"></div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('scoreDisplay');
+        const levelEl = document.getElementById('levelDisplay');
+        const finalScoreEl = document.getElementById('final-score');
+        const startScreen = document.getElementById('start-screen');
+        const gameOverScreen = document.getElementById('game-over-screen');
+        const touchControls = document.getElementById('touchControls');
+
+        const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
+        if (isMobile) {
+            touchControls.style.display = 'flex';
+        }
+
+        let width, height;
+        let gameLoopId;
+        let score = 0;
+        let level = 1;
+        let isGameOver = false;
+
+        // Fisika
+        const gravity = 0.4;
+        const jumpForce = -11; // Sedikit lebih tinggi lompatannya
+        
+        let player = {
+            x: 0, y: 0, w: 32, h: 40, 
+            vx: 0, vy: 0, 
+            color: '#4cc9f0', 
+            face: 'right',
+            animFrame: 0
+        };
+
+        let platforms = [];
+        let particles = [];
+        let stars = [];
+        let items = [];
+        
+        // Input
+        let keys = { ArrowLeft: false, ArrowRight: false };
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        // Input Listeners
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowLeft') keys.ArrowLeft = true;
+            if (e.key === 'ArrowRight') keys.ArrowRight = true;
+        });
+        window.addEventListener('keyup', (e) => {
+            if (e.key === 'ArrowLeft') keys.ArrowLeft = false;
+            if (e.key === 'ArrowRight') keys.ArrowRight = false;
+        });
+
+        const btnLeft = document.getElementById('btnLeft');
+        const btnRight = document.getElementById('btnRight');
+        const handleTouchStart = (dir) => (e) => { e.preventDefault(); keys[dir] = true; };
+        const handleTouchEnd = (dir) => (e) => { e.preventDefault(); keys[dir] = false; };
+        btnLeft.addEventListener('touchstart', handleTouchStart('ArrowLeft'));
+        btnLeft.addEventListener('touchend', handleTouchEnd('ArrowLeft'));
+        btnRight.addEventListener('touchstart', handleTouchStart('ArrowRight'));
+        btnRight.addEventListener('touchend', handleTouchEnd('ArrowRight'));
+
+        class Particle {
+            constructor(x, y, color, type = 'spark') {
+                this.x = x;
+                this.y = y;
+                this.vx = (Math.random() - 0.5) * (type === 'smoke' ? 2 : 6);
+                this.vy = (Math.random() - 0.5) * (type === 'smoke' ? 2 : 6);
+                this.life = 1.0;
+                this.color = color;
+                this.size = Math.random() * (type === 'smoke' ? 6 : 4) + 2;
+                this.type = type;
+            }
+            update() {
+                this.x += this.vx;
+                this.y += this.vy;
+                this.life -= this.type === 'smoke' ? 0.04 : 0.03;
+                this.size *= 0.92;
+            }
+            draw() {
+                ctx.globalAlpha = this.life;
+                ctx.fillStyle = this.color;
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.globalAlpha = 1.0;
+            }
+        }
+
+        function createExplosion(x, y, color, count = 10, type = 'spark') {
+            for (let i = 0; i < count; i++) {
+                particles.push(new Particle(x, y, color, type));
+            }
+        }
+
+        function initGame() {
+            score = 0;
+            level = 1;
+            isGameOver = false;
+            scoreEl.innerText = "Skor: 0";
+            levelEl.innerText = "Level: 1";
+
+            player.x = width / 2 - 16;
+            player.y = height - 150;
+            player.vx = 0;
+            player.vy = jumpForce;
+
+            platforms = [];
+            for (let i = 0; i < height; i += 90) { // Jarak awal lebih rapat
+                platforms.push({
+                    x: Math.random() * (width - 70),
+                    y: i,
+                    w: 80,
+                    h: 18,
+                    type: 'normal',
+                    dx: 0
+                });
+            }
+            platforms.push({ x: width/2 - 50, y: height - 50, w: 100, h: 20, type: 'start' });
+
+            stars = [];
+            for(let i=0; i<80; i++) {
+                stars.push({
+                    x: Math.random() * width,
+                    y: Math.random() * height,
+                    size: Math.random() * 2.5,
+                    speed: Math.random() * 0.5 + 0.1,
+                    alpha: Math.random(),
+                    blinkSpeed: Math.random() * 0.02 + 0.005
+                });
+            }
+            items = [];
+        }
+
+        function generatePlatform(yPos) {
+            // --- LOGIKA KESULITAN BARU ---
+            // Lebar platform mengecil seiring level (Min 35px)
+            let maxW = Math.max(50, 100 - (level * 3));
+            let minW = Math.max(35, 60 - (level * 3));
+            let pWidth = minW + Math.random() * (maxW - minW);
+            
+            let pX = Math.random() * (width - pWidth);
+            
+            // Peluang platform bergerak meningkat (Max 80% di level tinggi)
+            let movingChance = Math.min(0.8, 0.05 + (level * 0.05));
+            let isMoving = Math.random() < movingChance;
+
+            // Kecepatan platform bergerak meningkat
+            let speedBase = 1.5 + (level * 0.3);
+            let pDx = isMoving ? (Math.random() > 0.5 ? speedBase : -speedBase) : 0;
+
+            // Peluang item muncul
+            if (Math.random() < 0.15) {
+                items.push({
+                    x: pX + pWidth/2,
+                    y: yPos - 25,
+                    w: 20,
+                    h: 20,
+                    collected: false,
+                    angle: 0
+                });
+            }
+
+            platforms.push({
+                x: pX,
+                y: yPos,
+                w: pWidth,
+                h: 18, // Sedikit lebih tebal untuk visual 3D
+                type: isMoving ? 'moving' : 'normal',
+                dx: pDx
+            });
+        }
+
+        function update() {
+            if (isGameOver) return;
+
+            // Kontrol Player
+            if (keys.ArrowLeft) {
+                player.vx -= 0.9;
+                player.face = 'left';
+            } else if (keys.ArrowRight) {
+                player.vx += 0.9;
+                player.face = 'right';
+            } else {
+                player.vx *= 0.85; // Friksi
+            }
+
+            player.x += player.vx;
+            
+            // Wrap Around
+            if (player.x > width) player.x = -player.w;
+            if (player.x < -player.w) player.x = width;
+
+            // Gravitasi
+            player.vy += gravity;
+            player.y += player.vy;
+
+            // Deteksi Platform
+            if (player.vy > 0) {
+                platforms.forEach(p => {
+                    if (
+                        player.x + player.w * 0.7 > p.x && 
+                        player.x + player.w * 0.3 < p.x + p.w &&
+                        player.y + player.h > p.y &&
+                        player.y + player.h < p.y + p.h + player.vy
+                    ) {
+                        player.vy = jumpForce;
+                        createExplosion(player.x + player.w/2, player.y + player.h, '#fff', 5, 'smoke');
+                        
+                        // Mainkan animasi "squash" (pemendekan) nanti
+                    }
+                });
+            }
+
+            // Scrolling Kamera
+            if (player.y < height / 2) {
+                let diff = height / 2 - player.y;
+                player.y = height / 2;
+                
+                score += Math.floor(diff);
+                scoreEl.innerText = "Skor: " + score;
+
+                // Level Up Logic (Setiap 2000 poin)
+                let newLevel = Math.floor(score / 2000) + 1;
+                if (newLevel > level) {
+                    level = newLevel;
+                    levelEl.innerText = "Level: " + level;
+                    createExplosion(width/2, height/2, '#ffd700', 30); // Efek visual level up besar
+                }
+
+                platforms.forEach(p => {
+                    p.y += diff;
+                    if (p.type === 'moving') {
+                        p.x += p.dx;
+                        if (p.x < 0 || p.x + p.w > width) p.dx *= -1;
+                    }
+                });
+
+                items.forEach(i => {
+                    i.y += diff;
+                    i.angle += 0.1; // Rotasi koin
+                });
+                
+                stars.forEach(s => s.y += diff * s.speed);
+
+                // Pembersihan
+                platforms = platforms.filter(p => p.y < height);
+                items = items.filter(i => i.y < height);
+                
+                // Generate Platform Baru
+                const lastPlatformY = Math.min(...platforms.map(p => p.y));
+                // Jarak vertikal antar platform bertambah seiring level
+                // Level 1: ~90px, Level 10: ~140px
+                const gapBase = 90 + Math.min(50, level * 5); 
+                const gapVariance = 40;
+                
+                if (lastPlatformY > gapBase - 20) {
+                    generatePlatform(lastPlatformY - (gapBase + Math.random() * gapVariance));
+                }
+            } else {
+                // Platform tetap bergerak saat diam
+                platforms.forEach(p => {
+                    if (p.type === 'moving') {
+                        p.x += p.dx;
+                        if (p.x < 0 || p.x + p.w > width) p.dx *= -1;
+                    }
+                });
+                items.forEach(i => i.angle += 0.1);
+            }
+
+            // Kumpulkan Item
+            items.forEach(i => {
+                if (!i.collected) {
+                    let centerX = i.x;
+                    let centerY = i.y;
+                    // Jarak sederhana
+                    if (Math.abs((player.x + player.w/2) - centerX) < 25 && 
+                        Math.abs((player.y + player.h/2) - centerY) < 25) {
+                        i.collected = true;
+                        score += 300;
+                        createExplosion(i.x, i.y, '#ffd700', 10);
+                        createExplosion(i.x, i.y, '#fff', 5);
+                    }
+                }
+            });
+
+            // Update Partikel & Bintang
+            particles.forEach((p, index) => {
+                p.update();
+                if (p.life <= 0) particles.splice(index, 1);
+            });
+
+            stars.forEach(s => {
+                if (s.y > height) s.y = 0;
+                // Efek kelap-kelip
+                s.alpha += s.blinkSpeed;
+                if (s.alpha > 1 || s.alpha < 0.2) s.blinkSpeed *= -1;
+            });
+
+            // Game Over
+            if (player.y > height) {
+                endGame();
+            }
+        }
+
+        function drawRoundedRect(x, y, w, h, r) {
+            ctx.beginPath();
+            ctx.moveTo(x+r, y);
+            ctx.lineTo(x+w-r, y);
+            ctx.quadraticCurveTo(x+w, y, x+w, y+r);
+            ctx.lineTo(x+w, y+h-r);
+            ctx.quadraticCurveTo(x+w, y+h, x+w-r, y+h);
+            ctx.lineTo(x+r, y+h);
+            ctx.quadraticCurveTo(x, y+h, x, y+h-r);
+            ctx.lineTo(x, y+r);
+            ctx.quadraticCurveTo(x, y, x+r, y);
+            ctx.fill();
+        }
+
+        function draw() {
+            // Background Gradient
+            let grad = ctx.createLinearGradient(0, 0, 0, height);
+            // Warna berubah sedikit berdasarkan level
+            let r = Math.max(0, 20 - level * 2);
+            let g = Math.max(0, 20 - level);
+            let b = Math.min(60, 40 + level * 2);
+            
+            grad.addColorStop(0, `rgb(${r}, ${g}, ${b})`);
+            grad.addColorStop(1, "#050510");
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, width, height);
+
+            // Bintang
+            stars.forEach(s => {
+                ctx.globalAlpha = Math.max(0, Math.min(1, s.alpha));
+                ctx.fillStyle = "#ffffff";
+                ctx.beginPath();
+                ctx.arc(s.x, s.y, s.size, 0, Math.PI*2);
+                ctx.fill();
+            });
+            ctx.globalAlpha = 1.0;
+
+            // Platform dengan Efek 3D
+            platforms.forEach(p => {
+                // Warna dasar
+                let mainColor = p.type === 'start' ? '#2ecc71' : 
+                                p.type === 'moving' ? '#e67e22' : '#e94560';
+                
+                // Shadow/Bagian Bawah (Gelap)
+                ctx.fillStyle = 'rgba(0,0,0,0.5)';
+                drawRoundedRect(p.x, p.y + 4, p.w, p.h, 6);
+
+                // Bagian Utama
+                ctx.fillStyle = mainColor;
+                drawRoundedRect(p.x, p.y, p.w, p.h, 6);
+
+                // Highlight Atas (Terang)
+                ctx.fillStyle = 'rgba(255,255,255,0.3)';
+                ctx.beginPath();
+                ctx.roundRect(p.x, p.y, p.w, p.h/2, [6, 6, 0, 0]);
+                ctx.fill();
+
+                // Detail Tech (Garis)
+                ctx.fillStyle = 'rgba(0,0,0,0.2)';
+                ctx.fillRect(p.x + 5, p.y + 5, p.w - 10, 2);
+            });
+
+            // Items (Koin Berputar)
+            items.forEach(i => {
+                if (!i.collected) {
+                    ctx.save();
+                    ctx.translate(i.x, i.y);
+                    // Efek putar 3D sederhana dengan scaleX
+                    let scale = Math.sin(i.angle);
+                    ctx.scale(scale, 1);
+                    
+                    ctx.beginPath();
+                    ctx.arc(0, 0, 10, 0, Math.PI*2);
+                    ctx.fillStyle = '#f1c40f';
+                    ctx.fill();
+                    ctx.strokeStyle = '#f39c12';
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+
+                    ctx.fillStyle = '#fff';
+                    ctx.font = 'bold 12px Arial';
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    ctx.fillText('$', 0, 1);
+                    
+                    ctx.restore();
+                }
+            });
+
+            // Player (Astro Style)
+            ctx.save();
+            ctx.translate(player.x + player.w/2, player.y + player.h/2);
+            let tilt = player.vx * 0.15;
+            ctx.rotate(tilt);
+
+            // Badan
+            ctx.fillStyle = player.color;
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = player.color;
+            drawRoundedRect(-player.w/2, -player.h/2, player.w, player.h, 8);
+            ctx.shadowBlur = 0;
+
+            // Visor (Kaca Helm)
+            ctx.fillStyle = '#333';
+            drawRoundedRect(-player.w/2 + 4, -player.h/2 + 4, player.w - 8, 14, 4);
+            
+            // Kilauan di Visor
+            ctx.fillStyle = 'rgba(255, 255, 255, 0.4)';
+            ctx.beginPath();
+            ctx.arc(-4, -player.h/2 + 8, 3, 0, Math.PI*2);
+            ctx.fill();
+
+            // Jetpack
+            ctx.fillStyle = '#888';
+            ctx.fillRect(-player.w/2 - 4, -5, 4, 15);
+            ctx.fillRect(player.w/2, -5, 4, 15);
+
+            // Api Jetpack
+            if (player.vy < 0) {
+                let flameH = Math.random() * 15 + 5;
+                ctx.fillStyle = '#f39c12';
+                ctx.beginPath();
+                // Kiri
+                ctx.moveTo(-player.w/2 - 2, 10);
+                ctx.lineTo(-player.w/2, 10 + flameH);
+                ctx.lineTo(-player.w/2 + 2, 10);
+                // Kanan
+                ctx.moveTo(player.w/2 - 2, 10);
+                ctx.lineTo(player.w/2, 10 + flameH);
+                ctx.lineTo(player.w/2 + 2, 10);
+                ctx.fill();
+            }
+
+            ctx.restore();
+
+            // Partikel
+            particles.forEach(p => p.draw());
+        }
+
+        function gameLoop() {
+            update();
+            draw();
+            if (!isGameOver) {
+                gameLoopId = requestAnimationFrame(gameLoop);
+            }
+        }
+
+        function startGame() {
+            startScreen.classList.add('hidden');
+            gameOverScreen.classList.add('hidden');
+            initGame();
+            gameLoop();
+        }
+
+        function endGame() {
+            isGameOver = true;
+            finalScoreEl.innerText = score;
+            gameOverScreen.classList.remove('hidden');
+            cancelAnimationFrame(gameLoopId);
+        }
+
+        function resetGame() {
+            startGame();
+        }
+
+        resize();
+        // Intro Draw
+        let grad = ctx.createLinearGradient(0, 0, 0, height);
+        grad.addColorStop(0, "#2c3e50");
+        grad.addColorStop(1, "#000000");
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, width, height);
+    </script>
+</body>
+</html>
